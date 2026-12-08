@@ -2,9 +2,9 @@
   "name": "sistema-atendimento",
   "version": "1.0.0",
   "description": "Sistema Inteligente de Atendimento - Etapa 4",
-  "main": "server4.js",
+  "main": "server.js",
   "scripts": {
-    "start": "node server4.js"
+    "start": "node server.js"
   },
   "type": "commonjs"
 }
