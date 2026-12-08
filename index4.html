@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sistema Inteligente de Atendimento</title>
+<link rel="stylesheet" href="style4.css">
+</head>
+<body>
+
+<div class="container">
+  <h1>Sistema Inteligente de Atendimento</h1>
+  <p class="subtitulo">Gestão de Clientes</p>
+
+  <h2 id="tituloForm">Novo Pedido</h2>
+  
+  <form id="formPedido" novalidate>
+    <label for="nome">Nome do cliente *</label>
+    <input type="text" id="nome" placeholder="Ex: Grace Neto">
+
+    <label for="contacto">Contacto *</label>
+    <input type="text" id="contacto" placeholder="Ex: 923000000">
+
+    <label for="email">Email:</label>
+    <input type="email" id="email" placeholder="exemplo@gmail.com" required>
+
+    <label for="estado">Estado do Pedido:</label>
+    <select id="estado">
+      <option value="Pendente">Pendente</option>
+      <option value="Em Atendimento">Em Atendimento</option>
+      <option value="Resolvido">Resolvido</option>
+      <option value="Cancelado">Cancelado</option>
+    </select>
+
+    <label for="mensagem">Mensagem *</label>
+    <textarea id="mensagem" rows="4" placeholder="Ex: É urgente, o meu sistema parou..."></textarea>
+
+    <p id="erro" class="erro"></p>
+
+    <input type="hidden" id="pedidoId" value="">
+    <button id="btnCancelarEdicao" type="button" class="escondido">Cancelar Edição</button>
+
+    <!-- O botão vai mudar de texto para "A enviar..." -->
+    <button type="submit" id="btnEnviar">Enviar Pedido</button>
+    <button type="button" id="btnLimpar" class="btn-secundario">Limpar</button>
+  </form>
+
+  <!-- NOVO: Mensagem de a carregar, começa escondida -->
+  <div id="carregando" class="carregando escondido">
+    ⏳ A enviar para o servidor... Aguarda 2 segundos
+  </div>
+
+  <div id="confirmacao" class="confirmacao escondido">
+    <h2>✅ Pedido registado!</h2>
+    <p><strong>Nome:</strong> <span id="confNome"></span></p>
+    <p><strong>Contacto:</strong> <span id="confContacto"></span></p>
+    <p><strong>Mensagem:</strong> <span id="confMensagem"></span></p>
+    <p><strong>Categoria:</strong> <span id="confCategoria"></span></p>
+    <p><strong>ID do Pedido:</strong> <span id="confId"></span></p>
+    <p class="aviso">✅ Agora sim: os dados foram guardados no servidor, no ficheiro pedidos.json.</p>
+    <button type="button" id="btnNovoPedido">Registar outro pedido</button>
+  </div>
+
+  <h2>Pedidos Registados</h2>
+  <button id="btnVerPedidos" type="button">Ver Pedidos</button>
+  <div id="listaPedidos"></div>
+
+</div>
+
+<script src="script4.js"></script>
+</body>
+</html>
