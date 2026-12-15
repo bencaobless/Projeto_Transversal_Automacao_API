@@ -6,7 +6,7 @@
 
 // Frontend e backend estão no mesmo domínio.
 // Não utilizar localhost:3000.
-const API_BASE = "https://projeto-transversal-automacao-api.onrender.com";
+const API_BASE = "";
 
 // ======================================================
 // ELEMENTOS DO DOM
