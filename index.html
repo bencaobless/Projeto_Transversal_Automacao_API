@@ -1,72 +1,296 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Sistema Inteligente de Atendimento</title>
-<link rel="stylesheet" href="style.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <meta name="theme-color" content="#101827">
+  <meta name="description" content="Sistema Inteligente de Atendimento e Gestão de Clientes">
+
+  <title>Sistema Inteligente de Atendimento</title>
+
+  <link rel="stylesheet" href="/style.css">
 </head>
+
 <body>
 
-<div class="container">
-  <h1>Sistema Inteligente de Atendimento</h1>
-  <p class="subtitulo">Gestão de Clientes</p>
-
-  <h2 id="tituloForm">Novo Pedido</h2>
-  
-  <form id="formPedido" novalidate>
-    <label for="nome">Nome do cliente *</label>
-    <input type="text" id="nome" placeholder="Ex: Grace Neto">
-
-    <label for="contacto">Contacto *</label>
-    <input type="text" id="contacto" placeholder="Ex: 923000000">
-
-    <label for="email">Email:</label>
-    <input type="email" id="email" placeholder="exemplo@gmail.com" required>
-
-    <label for="estado">Estado do Pedido:</label>
-    <select id="estado">
-      <option value="Pendente">Pendente</option>
-      <option value="Em Atendimento">Em Atendimento</option>
-      <option value="Resolvido">Resolvido</option>
-      <option value="Cancelado">Cancelado</option>
-    </select>
-
-    <label for="mensagem">Mensagem *</label>
-    <textarea id="mensagem" rows="4" placeholder="Ex: É urgente, o meu sistema parou..."></textarea>
-
-    <p id="erro" class="erro"></p>
-
-    <input type="hidden" id="pedidoId" value="">
-    <button id="btnCancelarEdicao" type="button" class="escondido">Cancelar Edição</button>
-
-    <!-- O botão vai mudar de texto para "A enviar..." -->
-    <button type="submit" id="btnEnviar">Enviar Pedido</button>
-    <button type="button" id="btnLimpar" class="btn-secundario">Limpar</button>
-  </form>
-
-  <!-- NOVO: Mensagem de a carregar, começa escondida -->
-  <div id="carregando" class="carregando escondido">
-    ⏳ A enviar para o servidor... Aguarda 2 segundos
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-icon">IA</div>
+    <div>
+      <h1>Atendimento Inteligente</h1>
+      <span>Gestão de clientes e pedidos</span>
+    </div>
   </div>
 
-  <div id="confirmacao" class="confirmacao escondido">
-    <h2>✅ Pedido registado!</h2>
-    <p><strong>Nome:</strong> <span id="confNome"></span></p>
-    <p><strong>Contacto:</strong> <span id="confContacto"></span></p>
-    <p><strong>Mensagem:</strong> <span id="confMensagem"></span></p>
-    <p><strong>Categoria:</strong> <span id="confCategoria"></span></p>
-    <p><strong>ID do Pedido:</strong> <span id="confId"></span></p>
-    <p class="aviso">✅ Agora sim: os dados foram guardados no servidor, no ficheiro pedidos.json.</p>
-    <button type="button" id="btnNovoPedido">Registar outro pedido</button>
+  <div class="server-status">
+    <span id="statusIndicador" class="status-dot offline"></span>
+    <span id="statusTexto">A verificar servidor...</span>
   </div>
+</header>
 
-  <h2>Pedidos Registados</h2>
-  <button id="btnVerPedidos" type="button">Ver Pedidos</button>
-  <div id="listaPedidos"></div>
+<main class="container">
 
-</div>
+  <section class="welcome">
+    <div>
+      <span class="eyebrow">PAINEL DE CONTROLO</span>
+      <h2>Gestão de Atendimento</h2>
+      <p>Organiza pedidos, acompanha clientes e utiliza inteligência artificial para melhorar o atendimento.</p>
+    </div>
 
-<script src="script.js"></script>
+    <button type="button" id="btnAtualizar" class="btn-outline">
+      ↻ Atualizar dados
+    </button>
+  </section>
+
+  <!-- INDICADORES -->
+
+  <section class="stats-grid">
+
+    <article class="stat-card">
+      <span>Total de pedidos</span>
+      <strong id="totalPedidos">0</strong>
+      <small>Pedidos registados</small>
+    </article>
+
+    <article class="stat-card">
+      <span>Pendentes</span>
+      <strong id="totalPendentes">0</strong>
+      <small>Aguardam atendimento</small>
+    </article>
+
+    <article class="stat-card">
+      <span>Em atendimento</span>
+      <strong id="totalAtendimento">0</strong>
+      <small>Em processamento</small>
+    </article>
+
+    <article class="stat-card">
+      <span>Resolvidos</span>
+      <strong id="totalResolvidos">0</strong>
+      <small>Pedidos concluídos</small>
+    </article>
+
+  </section>
+
+  <!-- ÁREA PRINCIPAL -->
+
+  <section class="main-grid">
+
+    <!-- FORMULÁRIO -->
+
+    <div class="panel">
+
+      <div class="panel-heading">
+        <div>
+          <span class="eyebrow">GESTÃO</span>
+          <h3 id="tituloForm">Novo pedido</h3>
+        </div>
+        <span class="heading-icon">＋</span>
+      </div>
+
+      <form id="formPedido" novalidate>
+
+        <label for="nome">Nome do cliente *</label>
+        <input
+          type="text"
+          id="nome"
+          placeholder="Nome completo"
+          required
+        >
+
+        <label for="contacto">Contacto *</label>
+        <input
+          type="tel"
+          id="contacto"
+          placeholder="923000000"
+          maxlength="12"
+          required
+        >
+
+        <label for="email">Email *</label>
+        <input
+          type="email"
+          id="email"
+          placeholder="cliente@email.com"
+          required
+        >
+
+        <label for="estado">Estado do pedido</label>
+        <select id="estado">
+          <option value="Pendente">Pendente</option>
+          <option value="Em Atendimento">Em Atendimento</option>
+          <option value="Resolvido">Resolvido</option>
+          <option value="Cancelado">Cancelado</option>
+        </select>
+
+        <label for="mensagem">Mensagem do cliente *</label>
+        <textarea
+          id="mensagem"
+          rows="5"
+          placeholder="Descreve o pedido ou problema do cliente..."
+          required
+        ></textarea>
+
+        <p id="erro" class="erro" role="alert"></p>
+
+        <div class="form-actions">
+
+          <button type="submit" id="btnEnviar" class="btn-primary">
+            Registar pedido
+          </button>
+
+          <button
+            type="button"
+            id="btnCancelarEdicao"
+            class="btn-outline escondido"
+          >
+            Cancelar edição
+          </button>
+
+          <button type="button" id="btnLimpar" class="btn-light">
+            Limpar
+          </button>
+
+        </div>
+
+      </form>
+
+      <div id="carregando" class="loading escondido">
+        A processar pedido...
+      </div>
+
+      <div id="confirmacao" class="success-box escondido">
+        <div class="success-icon">✓</div>
+        <h3>Pedido registado!</h3>
+
+        <p><strong>Cliente:</strong> <span id="confNome"></span></p>
+        <p><strong>Contacto:</strong> <span id="confContacto"></span></p>
+        <p><strong>Categoria:</strong> <span id="confCategoria"></span></p>
+        <p><strong>ID:</strong> <span id="confId"></span></p>
+
+        <button type="button" id="btnNovoPedido" class="btn-primary">
+          Novo pedido
+        </button>
+      </div>
+
+    </div>
+
+    <!-- ASSISTENTE IA -->
+
+    <div class="panel ai-panel">
+
+      <div class="panel-heading">
+        <div>
+          <span class="eyebrow">INTELIGÊNCIA ARTIFICIAL</span>
+          <h3>Assistente IA</h3>
+        </div>
+
+        <span class="ai-badge">GEMINI</span>
+      </div>
+
+      <div class="ai-intro">
+        <div class="ai-avatar">✦</div>
+
+        <div>
+          <strong>Como posso ajudar?</strong>
+          <p>Sou o assistente inteligente do sistema. Posso ajudar-te a organizar e melhorar o atendimento.</p>
+        </div>
+      </div>
+
+      <div id="chatMensagens" class="chat-messages" aria-live="polite">
+        <div class="message ai-message">
+          Olá! Estou disponível para ajudar com a gestão de pedidos e atendimento aos clientes.
+        </div>
+      </div>
+
+      <form id="formIA" class="chat-form">
+
+        <textarea
+          id="perguntaIA"
+          rows="3"
+          maxlength="5000"
+          placeholder="Escreve a tua pergunta..."
+        ></textarea>
+
+        <button type="submit" id="btnPerguntar" class="btn-primary">
+          Enviar pergunta ↑
+        </button>
+
+      </form>
+
+      <div id="estadoIA" class="ai-status">
+        As respostas são processadas pelo servidor.
+      </div>
+
+    </div>
+
+  </section>
+
+  <!-- LISTA DE PEDIDOS -->
+
+  <section class="panel orders-panel">
+
+    <div class="panel-heading">
+      <div>
+        <span class="eyebrow">REGISTOS</span>
+        <h3>Pedidos registados</h3>
+      </div>
+
+      <button type="button" id="btnVerPedidos" class="btn-outline">
+        Ver pedidos
+      </button>
+    </div>
+
+    <div class="filters">
+      <input
+        type="search"
+        id="pesquisaPedidos"
+        placeholder="Pesquisar por cliente, email ou mensagem..."
+      >
+
+      <select id="filtroEstado">
+        <option value="">Todos os estados</option>
+        <option value="Pendente">Pendentes</option>
+        <option value="Em Atendimento">Em atendimento</option>
+        <option value="Resolvido">Resolvidos</option>
+        <option value="Cancelado">Cancelados</option>
+      </select>
+    </div>
+
+    <div id="listaPedidos" class="orders-list">
+      <p class="empty-state">A carregar pedidos...</p>
+    </div>
+
+  </section>
+
+  <!-- RESULTADO DA ANÁLISE IA -->
+
+  <section id="painelAnalise" class="panel analysis-panel escondido">
+
+    <div class="panel-heading">
+      <div>
+        <span class="eyebrow">ANÁLISE AUTOMÁTICA</span>
+        <h3>Análise inteligente do pedido</h3>
+      </div>
+
+      <button type="button" id="btnFecharAnalise" class="btn-light">
+        Fechar
+      </button>
+    </div>
+
+    <div id="resultadoAnalise" class="analysis-result"></div>
+
+  </section>
+
+</main>
+
+<footer>
+  <p>Sistema Inteligente de Atendimento</p>
+  <span>Powered by Node.js · MongoDB · Gemini AI</span>
+</footer>
+
+<script src="/script.js" defer></script>
+
 </body>
 </html>
