@@ -1,690 +1,384 @@
-/* =====================================================
-   SISTEMA INTELIGENTE DE ATENDIMENTO
-   FRONTEND INTEGRADO COM NODE.JS
-===================================================== */
+// ======================================================
+// SISTEMA INTELIGENTE DE ATENDIMENTO
+// FRONTEND INTEGRADO COM O BACKEND NO RENDER
+// ======================================================
 
-const API = "";
+// O frontend e o backend estão no mesmo domínio.
+// Não utilizar localhost:3000.
+const API_BASE = "";
 
-// =====================================================
-// ELEMENTOS
-// =====================================================
+// ======================================================
+// CLASSIFICAÇÃO
+// ======================================================
 
-const formPedido = document.getElementById("formPedido");
-const listaPedidos = document.getElementById("listaPedidos");
-const erroEl = document.getElementById("erro");
-const btnEnviar = document.getElementById("btnEnviar");
+function classificarPedido(mensagem) {
+  const texto = mensagem.toLowerCase();
 
-let idAEditar = null;
-let pedidosAtuais = [];
+  if (
+    texto.includes("urgente") ||
+    texto.includes("erro") ||
+    texto.includes("parado") ||
+    texto.includes("não funciona")
+  ) return "Urgente";
 
-// =====================================================
-// COMUNICAÇÃO COM O BACKEND
-// =====================================================
+  if (
+    texto.includes("preço") ||
+    texto.includes("preco") ||
+    texto.includes("orçamento") ||
+    texto.includes("comprar")
+  ) return "Comercial";
 
-async function apiRequest(rota, opcoes = {}) {
-  const resposta = await fetch(API + rota, {
+  return "Geral";
+}
+
+// ======================================================
+// VALIDAÇÃO
+// ======================================================
+
+function validarFormulario(nome, contacto, email, mensagem, estado) {
+  if (!nome) return "O nome é obrigatório.";
+
+  const contactoLimpo = contacto.replace(/[\s-]/g, "");
+
+  if (!/^\d{9}$/.test(contactoLimpo)) {
+    return "O contacto tem de ter 9 dígitos.";
+  }
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return "Email inválido.";
+  }
+
+  if (!mensagem) return "A mensagem é obrigatória.";
+
+  if (!estado) return "O estado é obrigatório.";
+
+  return null;
+}
+
+// ======================================================
+// COMUNICAÇÃO COM A API
+// ======================================================
+
+async function requisicaoAPI(endpoint, opcoes = {}) {
+  const resposta = await fetch(`${API_BASE}${endpoint}`, {
     ...opcoes,
     headers: {
       "Content-Type": "application/json",
-      ...opcoes.headers
+      ...(opcoes.headers || {})
     }
   });
 
-  const resultado = await resposta.json();
+  let resultado;
+
+  try {
+    resultado = await resposta.json();
+  } catch {
+    throw new Error(
+      `O servidor respondeu com um formato inesperado (${resposta.status}).`
+    );
+  }
 
   if (!resposta.ok) {
     throw new Error(
-      resultado.erro || "Ocorreu um erro no servidor."
+      resultado.erro || `Erro HTTP ${resposta.status}.`
     );
   }
 
   return resultado;
 }
 
-// =====================================================
-// VERIFICAR SERVIDOR
-// =====================================================
+// ======================================================
+// ENVIAR OU EDITAR PEDIDO
+// ======================================================
 
-async function verificarServidor() {
-  const indicador = document.getElementById("statusIndicador");
-  const texto = document.getElementById("statusTexto");
+let idAEditar = null;
 
-  try {
-    const dados = await apiRequest("/api/health");
+async function enviarParaServidor(dados) {
+  const endpoint = idAEditar
+    ? `/pedidos/${idAEditar}`
+    : "/pedidos";
 
-    indicador.className = "status-dot online";
+  const metodo = idAEditar ? "PUT" : "POST";
 
-    texto.textContent = dados.banco === "MongoDB conectado"
-      ? "Servidor e base de dados online"
-      : "Servidor online · Base de dados desconectada";
+  const resultado = await requisicaoAPI(endpoint, {
+    method: metodo,
+    body: JSON.stringify(dados)
+  });
 
-  } catch (erro) {
-    indicador.className = "status-dot offline";
-    texto.textContent = "Servidor indisponível";
-  }
+  return resultado.pedido;
 }
 
-// =====================================================
-// VALIDAR FORMULÁRIO
-// =====================================================
+// ======================================================
+// FORMULÁRIO
+// ======================================================
 
-function validarFormulario(dados) {
+document.getElementById("formPedido").addEventListener(
+  "submit",
+  async function(event) {
+    event.preventDefault();
 
-  if (!dados.nome) {
-    return "O nome do cliente é obrigatório.";
-  }
+    const nome = document.getElementById("nome").value.trim();
+    const contacto = document.getElementById("contacto").value.trim();
+    const email = document.getElementById("email").value.trim().toLowerCase();
+    const mensagem = document.getElementById("mensagem").value.trim();
+    const estado = document.getElementById("estado").value;
 
-  if (!dados.contacto) {
-    return "O contacto é obrigatório.";
-  }
+    const erroEl = document.getElementById("erro");
+    const btnEnviar = document.getElementById("btnEnviar");
+    const carregandoEl = document.getElementById("carregando");
 
-  const contacto = dados.contacto.replace(/[\s-]/g, "");
+    erroEl.textContent = "";
 
-  if (!/^\d{9}$/.test(contacto)) {
-    return "O contacto deve conter 9 dígitos.";
-  }
+    const erro = validarFormulario(
+      nome,
+      contacto,
+      email,
+      mensagem,
+      estado
+    );
 
-  if (!dados.email) {
-    return "O email é obrigatório.";
-  }
-
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dados.email)) {
-    return "O email não é válido.";
-  }
-
-  if (!dados.mensagem) {
-    return "Escreve a mensagem do cliente.";
-  }
-
-  return null;
-}
-
-// =====================================================
-// RECOLHER DADOS DO FORMULÁRIO
-// =====================================================
-
-function obterDadosFormulario() {
-  return {
-    nome: document.getElementById("nome").value.trim(),
-    contacto: document.getElementById("contacto").value.trim(),
-    email: document.getElementById("email").value.trim().toLowerCase(),
-    mensagem: document.getElementById("mensagem").value.trim(),
-    estado: document.getElementById("estado").value
-  };
-}
-
-// =====================================================
-// LIMPAR FORMULÁRIO
-// =====================================================
-
-function limparFormulario() {
-  formPedido.reset();
-
-  idAEditar = null;
-
-  erroEl.textContent = "";
-
-  document.getElementById("tituloForm").textContent = "Novo pedido";
-
-  btnEnviar.textContent = "Registar pedido";
-
-  document.getElementById("btnCancelarEdicao")
-    .classList.add("escondido");
-
-  document.getElementById("confirmacao")
-    .classList.add("escondido");
-
-  formPedido.classList.remove("escondido");
-}
-
-// =====================================================
-// CRIAR OU EDITAR PEDIDO
-// =====================================================
-
-formPedido.addEventListener("submit", async function(event) {
-
-  event.preventDefault();
-
-  erroEl.textContent = "";
-
-  const dados = obterDadosFormulario();
-
-  const erro = validarFormulario(dados);
-
-  if (erro) {
-    erroEl.textContent = erro;
-    return;
-  }
-
-  btnEnviar.disabled = true;
-
-  btnEnviar.textContent = "A processar...";
-
-  document.getElementById("carregando")
-    .classList.remove("escondido");
-
-  try {
-
-    let resultado;
-
-    if (idAEditar !== null) {
-
-      resultado = await apiRequest(
-        `/pedidos/${idAEditar}`,
-        {
-          method: "PUT",
-          body: JSON.stringify(dados)
-        }
-      );
-
-    } else {
-
-      resultado = await apiRequest(
-        "/pedidos",
-        {
-          method: "POST",
-          body: JSON.stringify(dados)
-        }
-      );
-
+    if (erro) {
+      erroEl.textContent = "❌ " + erro;
+      return;
     }
 
-    const pedido = resultado.pedido;
+    const estavaEditando = idAEditar !== null;
 
-    document.getElementById("confNome").textContent = pedido.nome;
+    btnEnviar.disabled = true;
+    btnEnviar.textContent = "A enviar...";
+    carregandoEl.classList.remove("escondido");
 
-    document.getElementById("confContacto").textContent =
-      pedido.contacto;
+    try {
+      const pedidoGuardado = await enviarParaServidor({
+        nome,
+        contacto,
+        email,
+        mensagem,
+        estado
+      });
 
-    document.getElementById("confCategoria").textContent =
-      pedido.categoria;
+      console.log("Pedido guardado:", pedidoGuardado);
 
-    document.getElementById("confId").textContent =
-      "#" + pedido.id + " · " + pedido.data;
+      document.getElementById("confNome").textContent =
+        pedidoGuardado.nome;
 
-    formPedido.classList.add("escondido");
+      document.getElementById("confContacto").textContent =
+        pedidoGuardado.contacto;
 
-    document.getElementById("confirmacao")
-      .classList.remove("escondido");
+      document.getElementById("confMensagem").textContent =
+        pedidoGuardado.mensagem;
 
-    await carregarPedidos();
+      document.getElementById("confCategoria").textContent =
+        pedidoGuardado.categoria;
 
-    idAEditar = null;
+      document.getElementById("confId").textContent =
+        "#" + pedidoGuardado.id + " - " + pedidoGuardado.data;
 
-    document.getElementById("tituloForm").textContent =
-      "Novo pedido";
+      document.getElementById("formPedido").classList.add("escondido");
+      document.getElementById("confirmacao").classList.remove("escondido");
 
-    document.getElementById("btnCancelarEdicao")
-      .classList.add("escondido");
+      idAEditar = null;
 
-  } catch (erro) {
+      document.getElementById("tituloForm").textContent = "Novo Pedido";
+      document.getElementById("btnCancelarEdicao").classList.add("escondido");
 
-    erroEl.textContent = erro.message;
+      await carregarPedidos();
 
-  } finally {
+    } catch (erro) {
+      console.error("Erro ao registar pedido:", erro);
 
-    btnEnviar.disabled = false;
+      erroEl.textContent = "❌ " + erro.message;
 
-    btnEnviar.textContent = idAEditar !== null
-      ? "Guardar alterações"
-      : "Registar pedido";
-
-    document.getElementById("carregando")
-      .classList.add("escondido");
-
+    } finally {
+      btnEnviar.disabled = false;
+      btnEnviar.textContent = "Enviar Pedido";
+      carregandoEl.classList.add("escondido");
+    }
   }
-
-});
-
-// =====================================================
-// CARREGAR PEDIDOS
-// =====================================================
-
-async function carregarPedidos() {
-
-  listaPedidos.innerHTML =
-    '<p class="empty-state">A carregar pedidos...</p>';
-
-  try {
-
-    const resultado = await apiRequest("/pedidos");
-
-    pedidosAtuais = resultado.pedidos || [];
-
-    atualizarEstatisticas();
-
-    renderizarPedidos();
-
-  } catch (erro) {
-
-    listaPedidos.textContent =
-      "Não foi possível carregar os pedidos: " + erro.message;
-
-  }
-}
-
-// =====================================================
-// ESTATÍSTICAS
-// =====================================================
-
-function atualizarEstatisticas() {
-
-  document.getElementById("totalPedidos").textContent =
-    pedidosAtuais.length;
-
-  document.getElementById("totalPendentes").textContent =
-    pedidosAtuais.filter(p => p.estado === "Pendente").length;
-
-  document.getElementById("totalAtendimento").textContent =
-    pedidosAtuais.filter(p => p.estado === "Em Atendimento").length;
-
-  document.getElementById("totalResolvidos").textContent =
-    pedidosAtuais.filter(p => p.estado === "Resolvido").length;
-
-}
-
-// =====================================================
-// RENDERIZAR PEDIDOS
-// =====================================================
-
-function renderizarPedidos() {
-
-  const pesquisa = document.getElementById("pesquisaPedidos")
-    .value.toLowerCase().trim();
-
-  const filtro = document.getElementById("filtroEstado").value;
-
-  const filtrados = pedidosAtuais.filter(p => {
-
-    const texto = [
-      p.nome,
-      p.email,
-      p.contacto,
-      p.mensagem,
-      p.categoria
-    ].join(" ").toLowerCase();
-
-    const correspondePesquisa = texto.includes(pesquisa);
-
-    const correspondeEstado = !filtro || p.estado === filtro;
-
-    return correspondePesquisa && correspondeEstado;
-
-  });
-
-  listaPedidos.replaceChildren();
-
-  if (filtrados.length === 0) {
-
-    const vazio = document.createElement("p");
-
-    vazio.className = "empty-state";
-
-    vazio.textContent = "Nenhum pedido encontrado.";
-
-    listaPedidos.appendChild(vazio);
-
-    return;
-  }
-
-  filtrados.forEach(pedido => {
-
-    const card = document.createElement("article");
-
-    card.className = "order-card";
-
-    const topo = document.createElement("div");
-    topo.className = "order-top";
-
-    const titulo = document.createElement("h4");
-
-    titulo.textContent = `#${pedido.id} · ${pedido.nome}`;
-
-    const estado = document.createElement("span");
-
-    estado.className = "status-badge status-" +
-      pedido.estado.toLowerCase().replace(/\s+/g, "-");
-
-    estado.textContent = pedido.estado;
-
-    topo.append(titulo, estado);
-
-    const meta = document.createElement("p");
-
-    meta.className = "order-meta";
-
-    meta.textContent =
-      `${pedido.contacto} · ${pedido.email || "Sem email"} · ${pedido.data}`;
-
-    const categoria = document.createElement("p");
-
-    categoria.className = "order-meta";
-
-    categoria.textContent = "Categoria: " + pedido.categoria;
-
-    const mensagem = document.createElement("p");
-
-    mensagem.className = "order-message";
-
-    mensagem.textContent = pedido.mensagem;
-
-    const acoes = document.createElement("div");
-
-    acoes.className = "order-actions";
-
-    const btnEditar = document.createElement("button");
-
-    btnEditar.textContent = "Editar";
-
-    btnEditar.addEventListener("click", () => {
-      editarPedido(pedido.id);
-    });
-
-    const btnAnalisar = document.createElement("button");
-
-    btnAnalisar.textContent = "Analisar com IA";
-
-    btnAnalisar.className = "analyze-btn";
-
-    btnAnalisar.addEventListener("click", () => {
-      analisarPedido(pedido.id);
-    });
-
-    const btnEliminar = document.createElement("button");
-
-    btnEliminar.textContent = "Eliminar";
-
-    btnEliminar.className = "delete-btn";
-
-    btnEliminar.addEventListener("click", () => {
-      eliminarPedido(pedido.id);
-    });
-
-    acoes.append(
-      btnEditar,
-      btnAnalisar,
-      btnEliminar
-    );
-
-    card.append(
-      topo,
-      meta,
-      categoria,
-      mensagem,
-      acoes
-    );
-
-    listaPedidos.appendChild(card);
-
-  });
-
-}
-
-// =====================================================
-// EDITAR PEDIDO
-// =====================================================
-
-function editarPedido(id) {
-
-  const pedido = pedidosAtuais.find(p => p.id === id);
-
-  if (!pedido) return;
-
-  idAEditar = pedido.id;
-
-  document.getElementById("nome").value = pedido.nome;
-
-  document.getElementById("contacto").value = pedido.contacto;
-
-  document.getElementById("email").value = pedido.email || "";
-
-  document.getElementById("mensagem").value = pedido.mensagem;
-
-  document.getElementById("estado").value =
-    pedido.estado || "Pendente";
-
-  document.getElementById("tituloForm").textContent =
-    `Editar pedido #${pedido.id}`;
-
-  btnEnviar.textContent = "Guardar alterações";
+);
+
+// ======================================================
+// LIMPAR FORMULÁRIO
+// ======================================================
+
+document.getElementById("btnLimpar").addEventListener("click", function() {
+  idAEditar = null;
+
+  document.getElementById("formPedido").reset();
+  document.getElementById("erro").textContent = "";
+  document.getElementById("tituloForm").textContent = "Novo Pedido";
+  document.getElementById("btnEnviar").textContent = "Enviar Pedido";
 
   document.getElementById("btnCancelarEdicao")
-    .classList.remove("escondido");
-
-  document.getElementById("confirmacao")
     .classList.add("escondido");
+});
 
-  formPedido.classList.remove("escondido");
+// ======================================================
+// NOVO PEDIDO APÓS CONFIRMAÇÃO
+// ======================================================
 
-  erroEl.textContent = "";
+document.getElementById("btnNovoPedido").addEventListener("click", function() {
+  document.getElementById("confirmacao").classList.add("escondido");
+  document.getElementById("formPedido").classList.remove("escondido");
+  document.getElementById("formPedido").reset();
+  document.getElementById("erro").textContent = "";
+});
 
-  window.scrollTo({
-    top: 0,
-    behavior: "smooth"
-  });
+// ======================================================
+// LISTAR PEDIDOS
+// ======================================================
 
-}
+async function carregarPedidos() {
+  const lista = document.getElementById("listaPedidos");
 
-// =====================================================
-// CANCELAR EDIÇÃO
-// =====================================================
-
-document.getElementById("btnCancelarEdicao")
-  .addEventListener("click", limparFormulario);
-
-// =====================================================
-// LIMPAR
-// =====================================================
-
-document.getElementById("btnLimpar")
-  .addEventListener("click", limparFormulario);
-
-// =====================================================
-// NOVO PEDIDO
-// =====================================================
-
-document.getElementById("btnNovoPedido")
-  .addEventListener("click", limparFormulario);
-
-// =====================================================
-// ELIMINAR PEDIDO
-// =====================================================
-
-async function eliminarPedido(id) {
-
-  const confirmar = confirm(
-    `Tens a certeza de que pretendes eliminar o pedido #${id}?`
-  );
-
-  if (!confirmar) return;
+  lista.textContent = "A carregar pedidos...";
 
   try {
+    const dados = await requisicaoAPI("/pedidos");
 
-    await apiRequest(`/pedidos/${id}`, {
+    lista.replaceChildren();
+
+    if (!dados.pedidos || dados.pedidos.length === 0) {
+      lista.textContent = "Nenhum pedido registado.";
+      return;
+    }
+
+    dados.pedidos.forEach(p => {
+      const card = document.createElement("div");
+
+      card.style.border = "1px solid #ccc";
+      card.style.padding = "12px";
+      card.style.margin = "10px 0";
+      card.style.borderRadius = "8px";
+
+      const titulo = document.createElement("strong");
+      titulo.textContent = `#${p.id} - ${p.nome} (${p.categoria})`;
+
+      const detalhes = document.createElement("p");
+      detalhes.textContent =
+        `Contacto: ${p.contacto} | Email: ${p.email || "Sem email"}`;
+
+      const mensagem = document.createElement("p");
+      mensagem.textContent = `Mensagem: ${p.mensagem}`;
+
+      const estado = document.createElement("p");
+      estado.textContent = `Estado: ${p.estado || "Pendente"}`;
+
+      const data = document.createElement("p");
+      data.textContent = `Data: ${p.data}`;
+
+      const btnEditar = document.createElement("button");
+      btnEditar.textContent = "Editar";
+
+      btnEditar.addEventListener("click", () => editarPedido(p.id));
+
+      const btnEliminar = document.createElement("button");
+      btnEliminar.textContent = "Eliminar";
+
+      btnEliminar.addEventListener("click", () => eliminarPedido(p.id));
+
+      card.append(
+        titulo,
+        detalhes,
+        mensagem,
+        estado,
+        data,
+        btnEditar,
+        btnEliminar
+      );
+
+      lista.appendChild(card);
+    });
+
+  } catch (erro) {
+    console.error("Erro ao carregar pedidos:", erro);
+    lista.textContent = "Não foi possível carregar os pedidos: " + erro.message;
+  }
+}
+
+// ======================================================
+// EDITAR PEDIDO
+// ======================================================
+
+async function editarPedido(id) {
+  try {
+    const dados = await requisicaoAPI("/pedidos");
+    const pedido = dados.pedidos.find(p => p.id === id);
+
+    if (!pedido) {
+      alert("Pedido não encontrado.");
+      return;
+    }
+
+    document.getElementById("nome").value = pedido.nome;
+    document.getElementById("contacto").value = pedido.contacto;
+    document.getElementById("email").value = pedido.email || "";
+    document.getElementById("mensagem").value = pedido.mensagem;
+    document.getElementById("pedidoId").value = pedido.id;
+    document.getElementById("estado").value = pedido.estado || "Pendente";
+
+    idAEditar = pedido.id;
+
+    document.getElementById("tituloForm").textContent =
+      `A editar pedido #${pedido.id}`;
+
+    document.getElementById("btnEnviar").textContent =
+      "Guardar Alterações";
+
+    document.getElementById("btnCancelarEdicao")
+      .classList.remove("escondido");
+
+    document.getElementById("formPedido").classList.remove("escondido");
+    document.getElementById("confirmacao").classList.add("escondido");
+
+    window.scrollTo({
+      top: 0,
+      behavior: "smooth"
+    });
+
+  } catch (erro) {
+    console.error(erro);
+    alert("Não foi possível carregar o pedido: " + erro.message);
+  }
+}
+
+// ======================================================
+// CANCELAR EDIÇÃO
+// ======================================================
+
+document.getElementById("btnCancelarEdicao").addEventListener("click", () => {
+  idAEditar = null;
+
+  document.getElementById("formPedido").reset();
+  document.getElementById("tituloForm").textContent = "Novo Pedido";
+  document.getElementById("btnEnviar").textContent = "Enviar Pedido";
+  document.getElementById("btnCancelarEdicao").classList.add("escondido");
+  document.getElementById("erro").textContent = "";
+});
+
+// ======================================================
+// ELIMINAR PEDIDO
+// ======================================================
+
+async function eliminarPedido(id) {
+  if (!confirm("Queres mesmo eliminar este pedido?")) return;
+
+  try {
+    await requisicaoAPI(`/pedidos/${id}`, {
       method: "DELETE"
     });
 
     await carregarPedidos();
 
   } catch (erro) {
-
-    alert(erro.message);
-
+    console.error(erro);
+    alert("Não foi possível eliminar o pedido: " + erro.message);
   }
-
 }
 
-// =====================================================
-// ANÁLISE INTELIGENTE DE PEDIDOS
-// =====================================================
-
-async function analisarPedido(id) {
-
-  const painel = document.getElementById("painelAnalise");
-
-  const resultado = document.getElementById("resultadoAnalise");
-
-  painel.classList.remove("escondido");
-
-  resultado.textContent = "A inteligência artificial está a analisar o pedido...";
-
-  painel.scrollIntoView({
-    behavior: "smooth",
-    block: "start"
-  });
-
-  try {
-
-    const dados = await apiRequest(
-      "/ia/analisar-pedido",
-      {
-        method: "POST",
-        body: JSON.stringify({ id })
-      }
-    );
-
-    resultado.textContent = dados.analise;
-
-  } catch (erro) {
-
-    resultado.textContent = erro.message;
-
-  }
-
-}
-
-// =====================================================
-// FECHAR ANÁLISE
-// =====================================================
-
-document.getElementById("btnFecharAnalise")
-  .addEventListener("click", () => {
-
-    document.getElementById("painelAnalise")
-      .classList.add("escondido");
-
-  });
-
-// =====================================================
-// ASSISTENTE DE IA
-// =====================================================
-
-const formIA = document.getElementById("formIA");
-
-const chatMensagens = document.getElementById("chatMensagens");
-
-function adicionarMensagem(texto, tipo) {
-
-  const mensagem = document.createElement("div");
-
-  mensagem.className = "message " + tipo;
-
-  mensagem.textContent = texto;
-
-  chatMensagens.appendChild(mensagem);
-
-  chatMensagens.scrollTop = chatMensagens.scrollHeight;
-
-  return mensagem;
-}
-
-formIA.addEventListener("submit", async event => {
-
-  event.preventDefault();
-
-  const campo = document.getElementById("perguntaIA");
-
-  const pergunta = campo.value.trim();
-
-  const botao = document.getElementById("btnPerguntar");
-
-  const estadoIA = document.getElementById("estadoIA");
-
-  if (!pergunta) return;
-
-  adicionarMensagem(pergunta, "user-message");
-
-  campo.value = "";
-
-  botao.disabled = true;
-
-  botao.textContent = "A pensar...";
-
-  estadoIA.textContent = "A aguardar resposta da inteligência artificial...";
-
-  const mensagemIA = adicionarMensagem(
-    "A analisar a tua pergunta...",
-    "ai-message"
-  );
-
-  try {
-
-    const dados = await apiRequest(
-      "/ia/perguntar",
-      {
-        method: "POST",
-        body: JSON.stringify({ pergunta })
-      }
-    );
-
-    mensagemIA.textContent = dados.resposta;
-
-    estadoIA.textContent =
-      "Modelo utilizado: " + dados.modelo;
-
-  } catch (erro) {
-
-    mensagemIA.textContent = erro.message;
-
-    estadoIA.textContent = "Não foi possível obter uma resposta.";
-
-  } finally {
-
-    botao.disabled = false;
-
-    botao.textContent = "Enviar pergunta ↑";
-
-  }
-
-});
-
-// =====================================================
-// PESQUISA E FILTROS
-// =====================================================
-
-document.getElementById("pesquisaPedidos")
-  .addEventListener("input", renderizarPedidos);
-
-document.getElementById("filtroEstado")
-  .addEventListener("change", renderizarPedidos);
-
-// =====================================================
-// BOTÕES DE ATUALIZAÇÃO
-// =====================================================
+// ======================================================
+// BOTÃO VER PEDIDOS
+// ======================================================
 
 document.getElementById("btnVerPedidos")
   .addEventListener("click", carregarPedidos);
-
-document.getElementById("btnAtualizar")
-  .addEventListener("click", async () => {
-
-    await Promise.all([
-      carregarPedidos(),
-      verificarServidor()
-    ]);
-
-  });
-
-// =====================================================
-// ARRANQUE DO FRONTEND
-// =====================================================
-
-async function iniciarFrontend() {
-
-  await verificarServidor();
-
-  await carregarPedidos();
-
-}
-
-iniciarFrontend();
