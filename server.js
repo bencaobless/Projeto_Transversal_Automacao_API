@@ -1,7 +1,8 @@
 // ======================================================
 // SISTEMA INTELIGENTE DE ATENDIMENTO
 // Node.js + MongoDB Atlas + Google Gemini
-// Frontend e Backend no mesmo serviço do Render
+// Backend independente - Render
+// CORS configurado para frontend externo
 // ======================================================
 
 const http = require("http");
@@ -18,7 +19,14 @@ const MONGODB_URI = process.env.MONGODB_URI;
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
 
-const PASTA_PUBLICA = __dirname;
+// Domínios autorizados para comunicar com esta API.
+// Aceita vários domínios separados por vírgula.
+const FRONTEND_URL = process.env.FRONTEND_URL || "*";
+
+const ORIGENS_PERMITIDAS = FRONTEND_URL
+  .split(",")
+  .map(origem => origem.trim().replace(/\/$/, ""))
+  .filter(Boolean);
 
 const ESTADOS_VALIDOS = [
   "Pendente",
@@ -26,6 +34,8 @@ const ESTADOS_VALIDOS = [
   "Resolvido",
   "Cancelado"
 ];
+
+const PASTA_PUBLICA = __dirname;
 
 if (!MONGODB_URI) {
   console.error("ERRO: MONGODB_URI não foi configurada.");
@@ -191,7 +201,8 @@ function classificarPedido(mensagem) {
     texto.includes("urgente") ||
     texto.includes("erro") ||
     texto.includes("parado") ||
-    texto.includes("não funciona")
+    texto.includes("não funciona") ||
+    texto.includes("nao funciona")
   ) {
     return "Urgente";
   }
@@ -200,6 +211,7 @@ function classificarPedido(mensagem) {
     texto.includes("preço") ||
     texto.includes("preco") ||
     texto.includes("orçamento") ||
+    texto.includes("orcamento") ||
     texto.includes("comprar") ||
     texto.includes("quanto custa")
   ) {
@@ -219,6 +231,66 @@ function classificarPedido(mensagem) {
 }
 
 // ======================================================
+// CORS - COMUNICAÇÃO ENTRE SERVIÇOS
+// ======================================================
+
+function configurarCORS(req, res) {
+  const origem = req.headers.origin;
+
+  // Permite chamadas sem Origin, como curl e ferramentas
+  // de teste. Para browsers, valida a origem recebida.
+  if (!origem) {
+    return true;
+  }
+
+  const origemNormalizada = origem.replace(/\/$/, "");
+
+  const permitirTodas = ORIGENS_PERMITIDAS.includes("*");
+
+  const origemAutorizada =
+    permitirTodas ||
+    ORIGENS_PERMITIDAS.includes(origemNormalizada);
+
+  if (!origemAutorizada) {
+    console.warn(`Origem bloqueada pelo CORS: ${origem}`);
+
+    res.writeHead(403, {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Vary": "Origin"
+    });
+
+    res.end(JSON.stringify({
+      sucesso: false,
+      erro: "Origem não autorizada a comunicar com esta API."
+    }));
+
+    return false;
+  }
+
+  res.setHeader(
+    "Access-Control-Allow-Origin",
+    permitirTodas ? "*" : origemNormalizada
+  );
+
+  res.setHeader("Vary", "Origin");
+
+  res.setHeader(
+    "Access-Control-Allow-Methods",
+    "GET, POST, PUT, DELETE, OPTIONS"
+  );
+
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "Content-Type, Authorization"
+  );
+
+  res.setHeader("Access-Control-Max-Age", "86400");
+
+  return true;
+}
+
+// ======================================================
 // RESPOSTAS JSON
 // ======================================================
 
@@ -235,7 +307,7 @@ function responder(res, status, dados) {
 }
 
 // ======================================================
-// SERVIR FRONTEND COM LISTA DE FICHEIROS PERMITIDOS
+// SERVIR FRONTEND SE EXISTIR NESTE SERVIÇO
 // ======================================================
 
 const FICHEIROS_PUBLICOS = {
@@ -258,7 +330,6 @@ function servirFrontend(req, res, rota) {
 
   const nomeFicheiro = FICHEIROS_PUBLICOS[rota];
 
-  // Não permitir acesso a ficheiros internos.
   if (!nomeFicheiro) {
     return false;
   }
@@ -405,15 +476,31 @@ async function existeDuplicado(email, mensagem, ignorarId = null) {
 // ======================================================
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+  const url = new URL(
+    req.url,
+    `http://${req.headers.host || "localhost"}`
+  );
+
   const rota = decodeURIComponent(url.pathname);
 
-  if (req.method === "OPTIONS") {
-    res.writeHead(204);
-    return res.end();
-  }
-
   try {
+    // --------------------------------------------------
+    // CORS
+    // --------------------------------------------------
+
+    if (!configurarCORS(req, res)) {
+      return;
+    }
+
+    // --------------------------------------------------
+    // PRE-FLIGHT OPTIONS
+    // --------------------------------------------------
+
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      return res.end();
+    }
+
     // --------------------------------------------------
     // INTERFACE PRINCIPAL
     // --------------------------------------------------
@@ -833,11 +920,11 @@ async function iniciarServidor() {
       console.log(`Servidor: porta ${PORTA}`);
       console.log(`Modelo IA: ${GEMINI_MODEL}`);
       console.log("Base de dados: MongoDB Atlas");
-      console.log("Frontend: /");
       console.log("API: /api/health");
       console.log("Pedidos: /pedidos");
       console.log("IA: /ia/perguntar");
       console.log("IA: /ia/analisar-pedido");
+      console.log("CORS: ativo");
       console.log("----------------------------------------");
     });
 
@@ -860,6 +947,10 @@ mongoose.connection.on("error", erro => {
   console.error("Erro na ligação MongoDB:", erro.message);
 });
 
+// ======================================================
+// ENCERRAMENTO SEGURO
+// ======================================================
+
 process.on("SIGTERM", async () => {
   console.log("A encerrar o servidor...");
 
@@ -868,5 +959,18 @@ process.on("SIGTERM", async () => {
     process.exit(0);
   });
 });
+
+process.on("SIGINT", async () => {
+  console.log("Encerramento solicitado...");
+
+  server.close(async () => {
+    await mongoose.disconnect();
+    process.exit(0);
+  });
+});
+
+// ======================================================
+// INICIAR APLICAÇÃO
+// ======================================================
 
 iniciarServidor();
