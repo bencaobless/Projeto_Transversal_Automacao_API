@@ -1,125 +1,96 @@
-// ================================================
-// SERVIDOR NODE.JS + MONGODB ATLAS
-// Sistema de Gestão de Pedidos
-// ================================================
+/* =====================================================
+   SISTEMA INTELIGENTE DE ATENDIMENTO
+   BACKEND + FRONTEND INTEGRADO
+   NODE.JS + MONGODB ATLAS + GOOGLE GEMINI
+===================================================== */
 
 const http = require("http");
 const mongoose = require("mongoose");
+const fs = require("fs");
+const path = require("path");
 
-// ================================================
+// =====================================================
 // CONFIGURAÇÕES
-// ================================================
+// =====================================================
 
 const PORTA = process.env.PORT || 3000;
 const MONGODB_URI = process.env.MONGODB_URI;
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
-const GEMINI_MODEL = "gemini-3.8-flash";
+const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
+
+const PASTA_FRONTEND = __dirname;
 
 if (!MONGODB_URI) {
-  console.error("ERRO: MONGODB_URI não foi configurada no Render.");
+  console.error("ERRO: MONGODB_URI não configurada.");
   process.exit(1);
 }
 
-// ================================================
+// =====================================================
 // MODELO DE PEDIDOS
-// ================================================
+// =====================================================
 
-const pedidoSchema = new mongoose.Schema(
-  {
-    id: {
-      type: Number,
-      unique: true,
-      required: true
-    },
-
-    nome: {
-      type: String,
-      required: true,
-      trim: true
-    },
-
-    contacto: {
-      type: String,
-      required: true,
-      trim: true
-    },
-
-    email: {
-      type: String,
-      required: true,
-      lowercase: true,
-      trim: true
-    },
-
-    mensagem: {
-      type: String,
-      required: true,
-      trim: true
-    },
-
-    categoria: {
-      type: String,
-      default: "Geral"
-    },
-
-    estado: {
-      type: String,
-      default: "Pendente"
-    },
-
-    data: {
-      type: String,
-      default: () => new Date().toLocaleString("pt-PT")
-    }
+const pedidoSchema = new mongoose.Schema({
+  id: {
+    type: Number,
+    unique: true,
+    required: true
   },
-  {
-    versionKey: false
+
+  nome: {
+    type: String,
+    required: true,
+    trim: true
+  },
+
+  contacto: {
+    type: String,
+    required: true,
+    trim: true
+  },
+
+  email: {
+    type: String,
+    required: true,
+    lowercase: true,
+    trim: true
+  },
+
+  mensagem: {
+    type: String,
+    required: true,
+    trim: true
+  },
+
+  categoria: {
+    type: String,
+    default: "Geral"
+  },
+
+  estado: {
+    type: String,
+    enum: [
+      "Pendente",
+      "Em Atendimento",
+      "Resolvido",
+      "Cancelado"
+    ],
+    default: "Pendente"
+  },
+
+  data: {
+    type: String,
+    default: () => new Date().toLocaleString("pt-PT")
   }
-);
+
+}, {
+  versionKey: false
+});
 
 const Pedido = mongoose.model("Pedido", pedidoSchema);
 
-// ================================================
-// GOOGLE GEMINI ASSISTENTE DE PEDIDOS IA
-// ================================================
-
-let geminiClient = null;
-
-async function obterGemini() {
-  if (!GEMINI_API_KEY) {
-    throw new Error("GEMINI_API_KEY não configurada no Render.");
-  }
-
-  if (!geminiClient) {
-    const { GoogleGenAI } = await import("@google/genai");
-
-    geminiClient = new GoogleGenAI({
-      apiKey: GEMINI_API_KEY
-    });
-  }
-
-  return geminiClient;
-}
-
-async function consultarGemini(prompt, instrucaoSistema) {
-  const ai = await obterGemini();
-
-  const resultado = await ai.models.generateContent({
-    model: GEMINI_MODEL,
-    contents: prompt,
-    config: {
-      systemInstruction: instrucaoSistema,
-      temperature: 0.4,
-      maxOutputTokens: 1200
-    }
-  });
-
-  return resultado.text || "Não foi possível gerar uma resposta.";
-}
-
-// ================================================
-// CONTADOR AUTOMÁTICO DE PEDIDOS
-// ================================================
+// =====================================================
+// CONTADOR AUTOMÁTICO
+// =====================================================
 
 const contadorSchema = new mongoose.Schema({
   _id: String,
@@ -147,9 +118,9 @@ async function gerarId() {
   return contador.sequencia;
 }
 
-// ================================================
+// =====================================================
 // CLASSIFICAÇÃO AUTOMÁTICA
-// ================================================
+// =====================================================
 
 function classificarPedido(mensagem) {
   const texto = mensagem.toLowerCase();
@@ -158,7 +129,8 @@ function classificarPedido(mensagem) {
     texto.includes("urgente") ||
     texto.includes("erro") ||
     texto.includes("parado") ||
-    texto.includes("não funciona")
+    texto.includes("não funciona") ||
+    texto.includes("nao funciona")
   ) {
     return "Urgente";
   }
@@ -167,6 +139,7 @@ function classificarPedido(mensagem) {
     texto.includes("preço") ||
     texto.includes("preco") ||
     texto.includes("orçamento") ||
+    texto.includes("orcamento") ||
     texto.includes("comprar") ||
     texto.includes("quanto custa")
   ) {
@@ -185,9 +158,47 @@ function classificarPedido(mensagem) {
   return "Geral";
 }
 
-// ================================================
-// RESPOSTAS HTTP
-// ================================================
+// =====================================================
+// GEMINI AI
+// =====================================================
+
+let geminiClient = null;
+
+async function obterGemini() {
+  if (!GEMINI_API_KEY) {
+    throw new Error("GEMINI_API_KEY não configurada.");
+  }
+
+  if (!geminiClient) {
+    const { GoogleGenAI } = await import("@google/genai");
+
+    geminiClient = new GoogleGenAI({
+      apiKey: GEMINI_API_KEY
+    });
+  }
+
+  return geminiClient;
+}
+
+async function consultarGemini(prompt, instrucaoSistema) {
+  const ai = await obterGemini();
+
+  const resultado = await ai.models.generateContent({
+    model: GEMINI_MODEL,
+    contents: prompt,
+    config: {
+      systemInstruction: instrucaoSistema,
+      temperature: 0.4,
+      maxOutputTokens: 1500
+    }
+  });
+
+  return resultado.text || "Não foi possível gerar uma resposta.";
+}
+
+// =====================================================
+// RESPOSTAS JSON
+// =====================================================
 
 function responder(res, status, dados) {
   res.writeHead(status, {
@@ -198,30 +209,24 @@ function responder(res, status, dados) {
   res.end(JSON.stringify(dados));
 }
 
-// ================================================
-// LEITURA DO CORPO DA REQUISIÇÃO
-// ================================================
+// =====================================================
+// LER CORPO DA REQUISIÇÃO
+// =====================================================
 
 function lerCorpo(req) {
   return new Promise((resolve, reject) => {
     let corpo = "";
-    let excedeuLimite = false;
 
     req.on("data", chunk => {
-      if (excedeuLimite) return;
-
       corpo += chunk;
 
       if (Buffer.byteLength(corpo) > 1024 * 1024) {
-        excedeuLimite = true;
-        reject(new Error("Corpo da requisição demasiado grande."));
+        reject(new Error("Corpo demasiado grande."));
         req.destroy();
       }
     });
 
     req.on("end", () => {
-      if (excedeuLimite) return;
-
       try {
         resolve(corpo ? JSON.parse(corpo) : {});
       } catch {
@@ -233,9 +238,9 @@ function lerCorpo(req) {
   });
 }
 
-// ================================================
-// VALIDAÇÃO DOS DADOS
-// ================================================
+// =====================================================
+// VALIDAR PEDIDO
+// =====================================================
 
 function validarPedido(dados) {
   const nome = String(dados.nome || "").trim();
@@ -251,21 +256,15 @@ function validarPedido(dados) {
   const mensagem = String(dados.mensagem || "").trim();
 
   if (!nome || !contacto || !email || !mensagem) {
-    return {
-      erro: "Todos os campos são obrigatórios."
-    };
+    return { erro: "Preenche todos os campos obrigatórios." };
   }
 
   if (!/^\d{9}$/.test(contacto)) {
-    return {
-      erro: "O contacto tem de ter 9 dígitos."
-    };
+    return { erro: "O contacto deve ter 9 dígitos." };
   }
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return {
-      erro: "Email inválido."
-    };
+    return { erro: "Email inválido." };
   }
 
   return {
@@ -276,9 +275,9 @@ function validarPedido(dados) {
   };
 }
 
-// ================================================
-// VERIFICAÇÃO DE DUPLICADOS
-// ================================================
+// =====================================================
+// VERIFICAR PEDIDOS DUPLICADOS
+// =====================================================
 
 async function existeDuplicado(email, mensagem, ignorarId = null) {
   const filtro = {
@@ -294,209 +293,120 @@ async function existeDuplicado(email, mensagem, ignorarId = null) {
     .select("id mensagem")
     .lean();
 
-  return pedidos.some(
-    pedido =>
-      pedido.mensagem.toLowerCase() === mensagem.toLowerCase()
+  return pedidos.some(p =>
+    p.mensagem.toLowerCase() === mensagem.toLowerCase()
   );
 }
 
-// ================================================
-// SERVIDOR HTTP
-// ================================================
+// =====================================================
+// SERVIR FRONTEND
+// =====================================================
+
+const tiposMime = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".svg": "image/svg+xml",
+  ".ico": "image/x-icon",
+  ".webp": "image/webp"
+};
+
+function servirFrontend(req, res, pathname) {
+  let caminho;
+
+  try {
+    caminho = decodeURIComponent(pathname);
+  } catch {
+    return responder(res, 400, {
+      sucesso: false,
+      erro: "Endereço inválido."
+    });
+  }
+
+  if (caminho === "/") {
+    caminho = "/index.html";
+  }
+
+  const ficheiro = path.resolve(
+    PASTA_FRONTEND,
+    "." + caminho
+  );
+
+  if (
+    ficheiro !== PASTA_FRONTEND &&
+    !ficheiro.startsWith(PASTA_FRONTEND + path.sep)
+  ) {
+    return responder(res, 403, {
+      sucesso: false,
+      erro: "Acesso não permitido."
+    });
+  }
+
+  fs.readFile(ficheiro, (erro, conteudo) => {
+    if (erro) {
+      return responder(res, 404, {
+        sucesso: false,
+        erro: "Página ou ficheiro não encontrado."
+      });
+    }
+
+    const extensao = path.extname(ficheiro).toLowerCase();
+
+    res.writeHead(200, {
+      "Content-Type": tiposMime[extensao] || "application/octet-stream",
+      "Cache-Control": extensao === ".html"
+        ? "no-cache"
+        : "public, max-age=3600",
+      "X-Content-Type-Options": "nosniff"
+    });
+
+    res.end(conteudo);
+  });
+}
+
+// =====================================================
+// SERVIDOR PRINCIPAL
+// =====================================================
 
 const server = http.createServer(async (req, res) => {
-
-  // CORS
-  res.setHeader("Access-Control-Allow-Origin", "*");
-
-  res.setHeader(
-    "Access-Control-Allow-Methods",
-    "GET, POST, PUT, DELETE, OPTIONS"
-  );
-
-  res.setHeader(
-    "Access-Control-Allow-Headers",
-    "Content-Type"
-  );
-
-  if (req.method === "OPTIONS") {
-    res.writeHead(204);
-    res.end();
-    return;
-  }
 
   const url = new URL(req.url, `http://${req.headers.host}`);
   const rota = url.pathname;
 
+  // ---------------------------------------------------
+  // PRE-FLIGHT
+  // ---------------------------------------------------
+
+  if (req.method === "OPTIONS") {
+    res.writeHead(204);
+    return res.end();
+  }
+
   try {
 
-    // ============================================
-    // ROTA: GET /
-    // ============================================
+    // =================================================
+    // PÁGINA PRINCIPAL / SAÚDE DO SERVIDOR
+    // =================================================
 
-    if (req.method === "GET" && rota === "/") {
+    if (req.method === "GET" && rota === "/api/health") {
       return responder(res, 200, {
         sucesso: true,
-        mensagem: "Servidor Node.js a funcionar.",
+        servidor: "online",
         banco: mongoose.connection.readyState === 1
           ? "MongoDB conectado"
-          : "MongoDB desconectado"
+          : "MongoDB desconectado",
+        ia: Boolean(GEMINI_API_KEY)
       });
     }
 
-     // ============================================
-    // ROTA: POST /pedidos (IA GEMINI)
-    // ============================================
-
-    if (req.method === "POST" && rota === "/ia/analisar-pedido") {
-    
-      if (!GEMINI_API_KEY) {
-        return responder(res, 503, {
-          sucesso: false,
-          erro: "A API Gemini não está configurada."
-        });
-      }
-    
-      const dados = await lerCorpo(req);
-    
-      let pedido;
-    
-      if (dados.id !== undefined) {
-        pedido = await Pedido.findOne({
-          id: Number(dados.id)
-        }).lean();
-    
-        if (!pedido) {
-          return responder(res, 404, {
-            sucesso: false,
-            erro: "Pedido não encontrado."
-          });
-        }
-      } else {
-        const mensagem = String(dados.mensagem || "").trim();
-    
-        if (!mensagem) {
-          return responder(res, 400, {
-            sucesso: false,
-            erro: "Indica o ID ou a mensagem do pedido."
-          });
-        }
-    
-        pedido = {
-          nome: String(dados.nome || "Cliente"),
-          mensagem,
-          categoria: classificarPedido(mensagem)
-        };
-      }
-    
-      const instrucao = `
-    És um assistente inteligente de gestão de atendimento ao cliente.
-    
-    Analisa os pedidos recebidos e responde em português.
-    
-    Deves:
-    1. Identificar o problema principal.
-    2. Explicar o que o cliente pretende.
-    3. Identificar o nível de prioridade.
-    4. Recomendar uma ação para a equipa de atendimento.
-    5. Criar uma sugestão de resposta profissional ao cliente.
-    
-    Não inventes informações que não estejam presentes no pedido.
-    Não afirmes que um problema foi resolvido sem confirmação.
-    `;
-    
-      const prompt = `
-    Analisa o seguinte pedido:
-    
-    Nome: ${pedido.nome}
-    Mensagem: ${pedido.mensagem}
-    Categoria atual: ${pedido.categoria || "Não definida"}
-    Estado: ${pedido.estado || "Novo"}
-    
-    Apresenta a análise organizada com os seguintes títulos:
-    
-    PROBLEMA IDENTIFICADO
-    RESUMO DO PEDIDO
-    PRIORIDADE
-    AÇÃO RECOMENDADA
-    RESPOSTA SUGERIDA AO CLIENTE
-    `;
-    
-      const analise = await consultarGemini(prompt, instrucao);
-    
-      console.log("Pedido analisado pelo Gemini.");
-    
-      return responder(res, 200, {
-        sucesso: true,
-        modelo: GEMINI_MODEL,
-        analise,
-        pedido: {
-          id: pedido.id || null,
-          nome: pedido.nome,
-          categoria: pedido.categoria || "Geral"
-        }
-      });
-    }
-
-    // ============================================
-    // ROTA: POST /Sistema Inteligente de Atendimento (IA GEMINI)
-    // ============================================
-
-      if (req.method === "POST" && rota === "/ia/perguntar") {
-    
-      if (!GEMINI_API_KEY) {
-        return responder(res, 503, {
-          sucesso: false,
-          erro: "A API Gemini não está configurada."
-        });
-      }
-    
-      const dados = await lerCorpo(req);
-    
-      const pergunta = String(dados.pergunta || "").trim();
-    
-      if (!pergunta) {
-        return responder(res, 400, {
-          sucesso: false,
-          erro: "Escreve uma pergunta."
-        });
-      }
-    
-      if (pergunta.length > 5000) {
-        return responder(res, 400, {
-          sucesso: false,
-          erro: "A pergunta não pode ultrapassar 5000 caracteres."
-        });
-      }
-    
-      const instrucao = `
-    És o assistente de Inteligência Artificial de um sistema
-    de gestão de pedidos e atendimento ao cliente.
-    
-    Responde em português claro e profissional.
-    Ajuda com atendimento, organização de pedidos,
-    comunicação com clientes e resolução de problemas.
-    
-    Não inventes dados da base de dados.
-    Não afirmes que executaste operações no sistema.
-    `;
-    
-      const resposta = await consultarGemini(
-        pergunta,
-        instrucao
-      );
-    
-      return responder(res, 200, {
-        sucesso: true,
-        modelo: GEMINI_MODEL,
-        resposta
-      });
-    }
-    
-    // ============================================
-    // ROTA: POST /pedidos
-    // Criar pedido
-    // ============================================
+    // =================================================
+    // CRIAR PEDIDO
+    // POST /pedidos
+    // =================================================
 
     if (req.method === "POST" && rota === "/pedidos") {
 
@@ -510,41 +420,37 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
-      const { nome, contacto, email, mensagem } = validacao;
-
-      const duplicado = await existeDuplicado(email, mensagem);
+      const duplicado = await existeDuplicado(
+        validacao.email,
+        validacao.mensagem
+      );
 
       if (duplicado) {
         return responder(res, 409, {
           sucesso: false,
-          erro: "Já existe um pedido pendente com este email e esta mensagem!"
+          erro: "Já existe um pedido pendente com este email e esta mensagem."
         });
       }
 
-      const novoPedido = await Pedido.create({
+      const pedido = await Pedido.create({
         id: await gerarId(),
-        nome,
-        contacto,
-        email,
-        mensagem,
-        categoria: classificarPedido(mensagem),
+        ...validacao,
+        categoria: classificarPedido(validacao.mensagem),
         estado: "Pendente"
       });
 
-      console.log(
-        `Novo pedido #${novoPedido.id}: ${novoPedido.nome}`
-      );
+      console.log(`Novo pedido #${pedido.id}`);
 
       return responder(res, 201, {
         sucesso: true,
-        pedido: novoPedido
+        pedido
       });
     }
 
-    // ============================================
-    // ROTA: GET /pedidos
-    // Consultar pedidos
-    // ============================================
+    // =================================================
+    // CONSULTAR PEDIDOS
+    // GET /pedidos
+    // =================================================
 
     if (req.method === "GET" && rota === "/pedidos") {
 
@@ -559,9 +465,144 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    // ============================================
-    // IDENTIFICAR ID NAS ROTAS
-    // ============================================
+    // =================================================
+    // ANALISAR PEDIDO COM GEMINI
+    // POST /ia/analisar-pedido
+    // =================================================
+
+    if (req.method === "POST" && rota === "/ia/analisar-pedido") {
+
+      const dados = await lerCorpo(req);
+
+      let pedido;
+
+      if (dados.id !== undefined) {
+        pedido = await Pedido.findOne({
+          id: Number(dados.id)
+        }).lean();
+
+        if (!pedido) {
+          return responder(res, 404, {
+            sucesso: false,
+            erro: "Pedido não encontrado."
+          });
+        }
+      } else {
+        const mensagem = String(dados.mensagem || "").trim();
+
+        if (!mensagem) {
+          return responder(res, 400, {
+            sucesso: false,
+            erro: "Indica o ID ou a mensagem do pedido."
+          });
+        }
+
+        pedido = {
+          nome: String(dados.nome || "Cliente"),
+          mensagem,
+          categoria: classificarPedido(mensagem),
+          estado: "Novo"
+        };
+      }
+
+      const instrucao = `
+És um especialista em atendimento ao cliente.
+
+Analisa os pedidos em português claro e profissional.
+
+Deves:
+1. Identificar o problema.
+2. Resumir o que o cliente pretende.
+3. Identificar a prioridade.
+4. Recomendar uma ação.
+5. Criar uma resposta profissional ao cliente.
+
+Não inventes informações.
+Não afirmes que um problema foi resolvido sem confirmação.
+`;
+
+      const prompt = `
+Analisa este pedido:
+
+Nome: ${pedido.nome}
+Mensagem: ${pedido.mensagem}
+Categoria: ${pedido.categoria}
+Estado: ${pedido.estado}
+
+Organiza a análise com os seguintes títulos:
+
+PROBLEMA IDENTIFICADO
+RESUMO DO PEDIDO
+PRIORIDADE
+AÇÃO RECOMENDADA
+RESPOSTA SUGERIDA AO CLIENTE
+`;
+
+      const analise = await consultarGemini(prompt, instrucao);
+
+      return responder(res, 200, {
+        sucesso: true,
+        modelo: GEMINI_MODEL,
+        analise
+      });
+    }
+
+    // =================================================
+    // ASSISTENTE DE IA
+    // POST /ia/perguntar
+    // =================================================
+
+    if (req.method === "POST" && rota === "/ia/perguntar") {
+
+      const dados = await lerCorpo(req);
+      const pergunta = String(dados.pergunta || "").trim();
+
+      if (!pergunta) {
+        return responder(res, 400, {
+          sucesso: false,
+          erro: "Escreve uma pergunta."
+        });
+      }
+
+      if (pergunta.length > 5000) {
+        return responder(res, 400, {
+          sucesso: false,
+          erro: "A pergunta ultrapassa o limite permitido."
+        });
+      }
+
+      const instrucao = `
+És o assistente inteligente do Sistema de Atendimento.
+
+Responde em português claro e profissional.
+
+Ajuda com:
+- Gestão de clientes.
+- Organização de pedidos.
+- Atendimento.
+- Priorização.
+- Comunicação profissional.
+- Resolução de problemas.
+
+Não inventes dados da base de dados.
+Não afirmes que executaste operações no sistema.
+`;
+
+      const resposta = await consultarGemini(
+        pergunta,
+        instrucao
+      );
+
+      return responder(res, 200, {
+        sucesso: true,
+        modelo: GEMINI_MODEL,
+        resposta
+      });
+    }
+
+    // =================================================
+    // ROTAS COM ID
+    // =================================================
 
     const correspondencia = rota.match(/^\/pedidos\/(\d+)$/);
 
@@ -576,10 +617,10 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
-      // ==========================================
-      // ROTA: PUT /pedidos/:id
-      // Editar pedido
-      // ==========================================
+      // -----------------------------------------------
+      // EDITAR PEDIDO
+      // PUT /pedidos/:id
+      // -----------------------------------------------
 
       if (req.method === "PUT") {
 
@@ -595,21 +636,10 @@ const server = http.createServer(async (req, res) => {
         }
 
         const campos = {
-          nome: dados.nome !== undefined
-            ? dados.nome
-            : pedidoAtual.nome,
-
-          contacto: dados.contacto !== undefined
-            ? dados.contacto
-            : pedidoAtual.contacto,
-
-          email: dados.email !== undefined
-            ? dados.email
-            : pedidoAtual.email,
-
-          mensagem: dados.mensagem !== undefined
-            ? dados.mensagem
-            : pedidoAtual.mensagem
+          nome: dados.nome ?? pedidoAtual.nome,
+          contacto: dados.contacto ?? pedidoAtual.contacto,
+          email: dados.email ?? pedidoAtual.email,
+          mensagem: dados.mensagem ?? pedidoAtual.mensagem
         };
 
         const validacao = validarPedido(campos);
@@ -621,38 +651,41 @@ const server = http.createServer(async (req, res) => {
           });
         }
 
-        const estado = dados.estado !== undefined
-          ? String(dados.estado).trim()
-          : pedidoAtual.estado;
+        const estadosPermitidos = [
+          "Pendente",
+          "Em Atendimento",
+          "Resolvido",
+          "Cancelado"
+        ];
 
-        if (!estado) {
+        const estado = dados.estado ?? pedidoAtual.estado;
+
+        if (!estadosPermitidos.includes(estado)) {
           return responder(res, 400, {
             sucesso: false,
-            erro: "O estado não pode estar vazio."
+            erro: "Estado inválido."
           });
         }
 
-        const duplicado = estado === "Pendente"
-          ? await existeDuplicado(
-              validacao.email,
-              validacao.mensagem,
-              id
-            )
-          : false;
+        if (estado === "Pendente") {
+          const duplicado = await existeDuplicado(
+            validacao.email,
+            validacao.mensagem,
+            id
+          );
 
-        if (duplicado) {
-          return responder(res, 409, {
-            sucesso: false,
-            erro: "Já existe um pedido pendente com este email e esta mensagem!"
-          });
+          if (duplicado) {
+            return responder(res, 409, {
+              sucesso: false,
+              erro: "Já existe um pedido pendente com esta mensagem."
+            });
+          }
         }
 
-        pedidoAtual.nome = validacao.nome;
-        pedidoAtual.contacto = validacao.contacto;
-        pedidoAtual.email = validacao.email;
-        pedidoAtual.mensagem = validacao.mensagem;
-        pedidoAtual.categoria = classificarPedido(validacao.mensagem);
+        Object.assign(pedidoAtual, validacao);
+
         pedidoAtual.estado = estado;
+        pedidoAtual.categoria = classificarPedido(validacao.mensagem);
 
         await pedidoAtual.save();
 
@@ -662,10 +695,10 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
-      // ==========================================
-      // ROTA: DELETE /pedidos/:id
-      // Eliminar pedido
-      // ==========================================
+      // -----------------------------------------------
+      // ELIMINAR PEDIDO
+      // DELETE /pedidos/:id
+      // -----------------------------------------------
 
       if (req.method === "DELETE") {
 
@@ -680,14 +713,23 @@ const server = http.createServer(async (req, res) => {
 
         return responder(res, 200, {
           sucesso: true,
-          mensagem: "Pedido eliminado com sucesso."
+          mensagem: "Pedido eliminado."
         });
       }
     }
 
-    // ============================================
-    // ROTA NÃO ENCONTRADA
-    // ============================================
+    // =================================================
+    // ROTAS DESCONHECIDAS
+    // =================================================
+
+    if (
+      req.method === "GET" &&
+      !rota.startsWith("/api/") &&
+      !rota.startsWith("/pedidos") &&
+      !rota.startsWith("/ia/")
+    ) {
+      return servirFrontend(req, res, rota);
+    }
 
     return responder(res, 404, {
       sucesso: false,
@@ -699,11 +741,19 @@ const server = http.createServer(async (req, res) => {
     console.error("Erro no servidor:", erro);
 
     if (!res.headersSent && !res.destroyed) {
-      const status = erro.message === "JSON inválido."
-        ? 400
-        : erro.message === "Corpo da requisição demasiado grande."
-          ? 413
-          : 500;
+
+      let status = 500;
+
+      if (
+        erro.message === "JSON inválido." ||
+        erro.message === "Estado inválido."
+      ) {
+        status = 400;
+      }
+
+      if (erro.message.includes("GEMINI_API_KEY")) {
+        status = 503;
+      }
 
       return responder(res, status, {
         sucesso: false,
@@ -715,9 +765,9 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-// ================================================
-// LIGAÇÃO AO MONGODB E ARRANQUE
-// ================================================
+// =====================================================
+// INICIALIZAÇÃO
+// =====================================================
 
 async function iniciarServidor() {
 
@@ -729,39 +779,54 @@ async function iniciarServidor() {
       serverSelectionTimeoutMS: 15000
     });
 
-    console.log("MongoDB Atlas conectado com sucesso!");
+    console.log("MongoDB conectado.");
+
+    // Evita repetir IDs caso já existam pedidos antigos.
+    const ultimoPedido = await Pedido.findOne()
+      .sort({ id: -1 })
+      .select("id")
+      .lean();
+
+    const maiorId = ultimoPedido?.id || 0;
+
+    await Contador.findOneAndUpdate(
+      { _id: "pedidos" },
+      { $max: { sequencia: maiorId } },
+      {
+        upsert: true,
+        new: true,
+        setDefaultsOnInsert: true
+      }
+    );
 
     server.listen(PORTA, "0.0.0.0", () => {
 
-      console.log("--------------------------------");
-      console.log("SERVIDOR INICIADO");
-      console.log("--------------------------------");
+      console.log("-----------------------------------");
+      console.log("SISTEMA INTELIGENTE DE ATENDIMENTO");
+      console.log("-----------------------------------");
       console.log(`Porta: ${PORTA}`);
+      console.log("Frontend: /");
+      console.log("Pedidos: /pedidos");
+      console.log("IA: /ia/perguntar");
+      console.log("Análise IA: /ia/analisar-pedido");
       console.log("Base de dados: MongoDB Atlas");
-      console.log("POST   /pedidos");
-      console.log("GET    /pedidos");
-      console.log("PUT    /pedidos/:id");
-      console.log("DELETE /pedidos/:id");
-      console.log("--------------------------------");
+      console.log("-----------------------------------");
 
     });
 
   } catch (erro) {
 
-    console.error("Falha ao ligar ao MongoDB Atlas:");
-    console.error(erro.message);
-
+    console.error("Falha ao iniciar:", erro.message);
     process.exit(1);
   }
 }
 
-// Monitorizar a ligação
 mongoose.connection.on("disconnected", () => {
-  console.error("MongoDB desconectado!");
+  console.error("MongoDB desconectado.");
 });
 
 mongoose.connection.on("error", erro => {
-  console.error("Erro na ligação MongoDB:", erro.message);
+  console.error("Erro MongoDB:", erro.message);
 });
 
 iniciarServidor();
