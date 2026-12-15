@@ -4,7 +4,8 @@
   "description": "Sistema Inteligente de Atendimento - Etapa 4",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "dev": "node --watch server.js"
   },
   "type": "commonjs",
   "dependencies": {
